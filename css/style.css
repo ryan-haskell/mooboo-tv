@@ -1,0 +1,29 @@
+@font-face {
+ font-family: 'DarumadropOne';
+ src: url('/fonts/DarumadropOne-Regular.ttf') format('opentype');
+}
+
+* {
+    font-family: 'DarumadropOne';
+    margin: 0;
+}
+html, body {
+    height: 100%;
+    font-size: 48px;
+}
+body {
+    background: linear-gradient(#102 75%, #783d1b);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 1rem;
+    text-align: center;
+}
+h1 {
+    font-size: 4rem;
+}
+p {
+    opacity: 0.5;
+}
