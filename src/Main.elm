@@ -117,7 +117,7 @@ view model =
     , body =
         List.concat
             [ [ Components.AvPlayVideo.view
-                    [ Components.AvPlayVideo.path "/movies/big_buck_bunny_1080p.mp4"
+                    [ Components.AvPlayVideo.path "/dvds/DoctorWho/series_2_disc_1_Title3.mp4"
                     , Components.AvPlayVideo.onStatusChange VideoStatusChanged
                     , Components.AvPlayVideo.playing model.isPlaying
                     ]
@@ -128,7 +128,7 @@ view model =
                     , style "bottom" "10vh"
                     , style "left" "50%"
                     , style "transform" "translateX(-50%)"
-                    , style "font-size" "10vw"
+                    , style "font-size" "1vw"
                     ]
                     (case model.video of
                         Just (Components.AvPlayVideo.Success _) ->

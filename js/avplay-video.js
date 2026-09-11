@@ -1,4 +1,4 @@
-const RASPBERRY_PI_URL = 'http://192.168.1.69:4001'
+const RASPBERRY_PI_URL = 'http://192.168.1.69:4001';
 
 class AvplayVideo extends HTMLElement {
     constructor() {
@@ -6,6 +6,7 @@ class AvplayVideo extends HTMLElement {
         this._path = null;
         this._playing = false;
         this._isPrepared = false;
+        this._seekJumpInterval = 10000; // 10 seconds
     }
 
     // --- JavaScript Property Getters and Setters ---
@@ -33,6 +34,11 @@ class AvplayVideo extends HTMLElement {
         }
     }
 
+    set ["avplay.seekAction"](action) {
+        if (!action) return;
+        this._handleSeekAction(action);
+    }
+
     // --- Custom Element Lifecycle ---
 
     connectedCallback() {
@@ -44,10 +50,6 @@ class AvplayVideo extends HTMLElement {
     }
 
     // --- Internal Operations ---
-
-    _setupStyles() {
-        
-    }
 
     _injectNativeObject() {
         if (!document.getElementById("avplay-object")) {
@@ -64,8 +66,33 @@ class AvplayVideo extends HTMLElement {
         }
     }
 
-    // Emits the exact data payload required by the Elm decoder
+    // Helper to safely read time tracking bounds based on active state parameters
+    _getMetrics() {
+        let currentTime = 0;
+        let duration = 0;
+        try {
+            const state = window.webapis.avplay.getState();
+            if (state === "PLAYING" || state === "PAUSED") {
+                currentTime = window.webapis.avplay.getCurrentTime();
+                duration = window.webapis.avplay.getDuration();
+            }
+        } catch (e) {
+            console.warn("Timeline metrics extraction rejected:", e.message);
+        }
+        return { currentTime, duration };
+    }
+
+    // Emits structured tag unions and attaches playback metrics
     _emitState(payload) {
+        if (payload.type === "Success") {
+            const metrics = this._getMetrics();
+            payload.value = {
+                type: payload.value.type,
+                currentTime: metrics.currentTime,
+                duration: metrics.duration
+            };
+        }
+
         this.dispatchEvent(new CustomEvent('avplaystatuschange', { 
             detail: payload, 
             bubbles: true, 
@@ -77,12 +104,13 @@ class AvplayVideo extends HTMLElement {
         if (!this._path) return;
         
         try {
-            if (this._isPrepared) {
-                this._stop();
-            }
+            this._stop(); // Fully wind down previous context to clear execution layers safely
 
             this._emitState({ type: "Loading", value: { type: "Connecting" } });
-            window.webapis.avplay.open(RASPBERRY_PI_URL + this._path);
+            
+            // Build absolute stream destination URL
+            const fullUrl = this._path.startsWith('http') ? this._path : (RASPBERRY_PI_URL + this._path);
+            window.webapis.avplay.open(fullUrl);
             window.webapis.avplay.setDisplayRect(0, 0, 1920, 1080);
 
             window.webapis.avplay.setListener({
@@ -90,25 +118,31 @@ class AvplayVideo extends HTMLElement {
                     this._emitState({ type: "Loading", value: { type: "Buffering" } });
                 },
                 onbufferingcomplete: () => {
-                    if (this._playing) {
-                        this._emitState({ type: "Success", value: { type: "Playing" } });
-                    } else {
-                        this._emitState({ type: "Success", value: { type: "Paused" } });
-                    }
+                    this._emitState({ 
+                        type: "Success", 
+                        value: { type: this._playing ? "Playing" : "Paused" } 
+                    });
                 },
                 oncurrentplaytime: (time) => {
-                    // Left empty as it is handled outside the requested type map
+                    this._emitState({ 
+                        type: "Success", 
+                        value: { type: this._playing ? "Playing" : "Paused" } 
+                    });
                 },
                 onstreamcompleted: () => {
                     this._playing = false;
-                    this._stop();
+                    this._isPrepared = false; // Tizen collapses the playback buffer pipeline upon completion
+                    try {
+                        window.webapis.avplay.stop();
+                    } catch(e) {}
                     this._emitState({ type: "Success", value: { type: "Paused" } });
                 },
                 onerror: (err) => {
                     this._playing = false;
+                    const errorMsg = err && err.name ? `${err.name}: ${err.message}` : String(err);
                     this._emitState({ 
                         type: "Failure", 
-                        value: { type: "PlayerError", value: `${err}` } 
+                        value: { type: "PlayerError", value: errorMsg } 
                     });
                 }
             });
@@ -138,14 +172,19 @@ class AvplayVideo extends HTMLElement {
     }
 
     _handlePlayingChange() {
-        // Optimistic State Update: Instantly notify Elm of the state change.
-        // This stops Elm from queueing up an opposite "correction" message.
         this._emitState({ 
             type: "Success", 
             value: { type: this._playing ? "Playing" : "Paused" } 
         });
 
-        if (!this._isPrepared) return;
+        const state = window.webapis.avplay.getState();
+        if (state === "NONE" || state === "IDLE") {
+            // If the movie completed, re-trigger path setup to rebuild hardware pathways
+            if (this._playing) {
+                this._handlePathChange();
+            }
+            return;
+        }
 
         if (this._playing) {
             this._play();
@@ -156,7 +195,17 @@ class AvplayVideo extends HTMLElement {
 
     _play() {
         try {
-            window.webapis.avplay.play();
+            const state = window.webapis.avplay.getState();
+            if (state === "NONE" || state === "IDLE") {
+                this._handlePathChange();
+                return;
+            }
+
+            // Play is only valid from PAUSED or READY states
+            if (state === "PAUSED" || state === "READY") {
+                window.webapis.avplay.play();
+                this._emitState({ type: "Success", value: { type: "Playing" } });
+            }
         } catch (e) {
             this._emitState({ 
                 type: "Failure", 
@@ -167,7 +216,45 @@ class AvplayVideo extends HTMLElement {
 
     _pause() {
         try {
-            window.webapis.avplay.pause();
+            const state = window.webapis.avplay.getState();
+            // Pause is only valid when the player is actively rendering frames
+            if (state === "PLAYING") {
+                window.webapis.avplay.pause();
+                this._emitState({ type: "Success", value: { type: "Paused" } });
+            }
+        } catch (e) {
+            this._emitState({ 
+                type: "Failure", 
+                value: { type: "UnexpectedCrash", value: e.message } 
+            });
+        }
+    }
+
+    _handleSeekAction(action) {
+        try {
+            const state = window.webapis.avplay.getState();
+            if (state !== "PLAYING" && state !== "PAUSED") return;
+
+            const currentTime = window.webapis.avplay.getCurrentTime();
+            let targetTime = currentTime;
+
+            if (action === "FORWARD") {
+                targetTime += this._seekJumpInterval;
+            } else if (action === "REWIND") {
+                targetTime -= this._seekJumpInterval;
+                if (targetTime < 0) targetTime = 0;
+            } else {
+                return;
+            }
+
+            this._emitState({ type: "Loading", value: { type: "Buffering" } });
+            
+            window.webapis.avplay.jumpTo(targetTime, () => {
+                this._emitState({ type: "Success", value: { type: this._playing ? "Playing" : "Paused" } });
+            }, (err) => {
+                this._emitState({ type: "Failure", value: { type: "PlayerError", value: `Seek Failed: ${err.name || err}` } });
+            });
+
         } catch (e) {
             this._emitState({ 
                 type: "Failure", 
@@ -178,7 +265,10 @@ class AvplayVideo extends HTMLElement {
 
     _stop() {
         try {
-            window.webapis.avplay.stop();
+            const state = window.webapis.avplay.getState();
+            if (state !== "NONE" && state !== "IDLE") {
+                window.webapis.avplay.stop();
+            }
         } catch(e) {}
         this._isPrepared = false;
     }
