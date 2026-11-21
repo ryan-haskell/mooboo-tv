@@ -1,0 +1,7 @@
+{
+  "type": "module",
+  "devDependencies": {
+    "vite": "^8.3.8",
+    "vite-plugin-elm-watch": "^2.0.0"
+  }
+}

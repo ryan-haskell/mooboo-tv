@@ -3,3 +3,6 @@
 /elm.compiled.js
 .DS_Store
 /.tizen-rds
+/node_modules
+/dist
+/package-lock.json

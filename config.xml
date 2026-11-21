@@ -8,7 +8,7 @@
    <feature name="http://tizen.org"/>
    
    <!-- Required Access Rules for Local Network and HTTP Streaming -->
-   <access origin="http://192.168.1.69:4001" subdomains="true"/>
+   <access origin="http://192.168.0.69:4001" subdomains="true"/>
    <access origin="*" subdomains="true"/>
    
    <!-- Required Tizen OS Privileges -->
@@ -16,7 +16,7 @@
    <tizen:privilege name="http://samsung.com"/>
    
    <!-- Allows connection to unsecure HTTP and local .local domains -->
-   <tizen:allow-navigation href="http://192.168.1.69:4001/*"/>
+   <tizen:allow-navigation href="http://192.168.0.69:4001/*"/>
    <tizen:allow-navigation href="*"/>
    
    <tizen:profile name="tv-samsung"/>

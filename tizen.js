@@ -1,0 +1,1 @@
+start({ Main: window.Elm.Main, flags: { device: 'TV' } })

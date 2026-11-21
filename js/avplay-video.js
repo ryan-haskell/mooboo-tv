@@ -1,4 +1,4 @@
-const RASPBERRY_PI_URL = 'http://192.168.1.69:4001';
+const RASPBERRY_PI_URL = 'http://192.168.0.69:4001';
 
 class AvplayVideo extends HTMLElement {
     constructor() {
